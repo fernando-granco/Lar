@@ -182,15 +182,19 @@ tasks.patch('/tasks/:id', handler((req) => updateTask(idParam(req), req.body, ac
 export function setDone(id: number, done: boolean, actor: ReturnType<typeof actorFrom>): Task {
   const current = getTask(id);
   if (!current) throw notFound('Task not found');
+  // Already there: a repeat call changes nothing and logs nothing.
+  if ((current.status === 'done') === done) return current;
   const now = nowIso();
-  db.prepare('UPDATE tasks SET status = ?, completed_at = ?, completed_by = ?, updated_at = ? WHERE id = ?').run(
-    done ? 'done' : 'open',
-    done ? now : null,
-    done && actor.type === 'member' ? actor.id : null,
-    now,
-    id,
-  );
-  if (done && current.recurrence) {
+  // All or nothing, so a failure can't leave a repeating chore done with no next occurrence.
+  const next = db.transaction(() => {
+    db.prepare('UPDATE tasks SET status = ?, completed_at = ?, completed_by = ?, updated_at = ? WHERE id = ?').run(
+      done ? 'done' : 'open',
+      done ? now : null,
+      done && actor.type === 'member' ? actor.id : null,
+      now,
+      id,
+    );
+    if (!done || !current.recurrence) return null;
     const window = current.due_window;
     const base = current.due_date ?? current.due_window_start ?? todayIso();
     // A soft to-do repeats into the week or month its next occurrence falls in.
@@ -207,8 +211,9 @@ export function setDone(id: number, done: boolean, actor: ReturnType<typeof acto
     setAssignees('task', nextId, current.assignees);
     // The completed copy stops recurring so history stays clean.
     db.prepare('UPDATE tasks SET recurrence = NULL WHERE id = ?').run(id);
-    logChange(actor, 'created', 'task', nextId, `Scheduled next "${current.title}" for ${dueNext}`);
-  }
+    return { id: nextId, due: dueNext };
+  })();
+  if (next) logChange(actor, 'created', 'task', next.id, `Scheduled next "${current.title}" for ${next.due}`);
   const task = getTask(id)!;
   logChange(actor, 'updated', 'task', id, done ? `Completed "${task.title}"` : `Reopened "${task.title}"`);
   return task;

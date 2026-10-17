@@ -177,6 +177,8 @@ shopping.patch('/shopping/items/:id', handler((req) => updateShoppingItem(idPara
 export function setChecked(id: number, checked: boolean, actor: Actor): ShoppingItem {
   const current = getShoppingItem(id);
   if (!current) throw notFound('Item not found');
+  // Already there: a repeat call changes nothing and logs nothing.
+  if (Boolean(current.checked_at) === checked) return current;
   db.prepare('UPDATE shopping_items SET checked_at = ?, checked_by = ?, updated_at = ? WHERE id = ?').run(
     checked ? nowIso() : null,
     checked && actor.type === 'member' ? actor.id : null,
