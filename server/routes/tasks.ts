@@ -150,7 +150,9 @@ export function updateTask(id: number, input: unknown, actor: ReturnType<typeof 
   const current = getTask(id);
   if (!current) throw notFound('Task not found');
   const body = onlySupplied(input, parse(taskBody.partial().extend({ status: z.enum(['open', 'done']).optional() }), input));
-  if (body.status && body.status !== current.status) return setDone(id, body.status === 'done', actor);
+  const { status, ...fields } = body;
+  const flips = !!status && status !== current.status;
+  if (flips && !Object.keys(fields).length) return setDone(id, status === 'done', actor);
   assertKidMay(actor, 'todos', current.created_by);
   const next = normalizeDue({ ...current, ...body, assignees: body.assignees ?? current.assignees }, body);
   db.prepare(
@@ -171,6 +173,7 @@ export function updateTask(id: number, input: unknown, actor: ReturnType<typeof 
     now: nowIso(),
   });
   if (body.assignees) setAssignees('task', id, body.assignees);
+  if (flips) return setDone(id, status === 'done', actor);
   const task = getTask(id)!;
   logChange(actor, 'updated', 'task', id, `Updated to-do "${task.title}"`);
   return task;
@@ -178,7 +181,10 @@ export function updateTask(id: number, input: unknown, actor: ReturnType<typeof 
 
 tasks.patch('/tasks/:id', handler((req) => updateTask(idParam(req), req.body, actorFrom(req))));
 
-/** Complete or reopen. Completing a recurring task spawns the next occurrence. */
+/**
+ * Complete or reopen. Completing a recurring task spawns the next occurrence;
+ * reopening it takes that occurrence back, unless someone already changed or finished it.
+ */
 export function setDone(id: number, done: boolean, actor: ReturnType<typeof actorFrom>): Task {
   const current = getTask(id);
   if (!current) throw notFound('Task not found');
@@ -194,7 +200,17 @@ export function setDone(id: number, done: boolean, actor: ReturnType<typeof acto
       now,
       id,
     );
-    if (!done || !current.recurrence) return null;
+    if (!done) {
+      const spawned = current.next_task_id ? getTask(current.next_task_id) : undefined;
+      if (spawned && spawned.status === 'open' && spawned.updated_at === spawned.created_at) {
+        db.prepare('DELETE FROM tasks WHERE id = ?').run(spawned.id);
+        db.prepare("DELETE FROM assignments WHERE entity_type = 'task' AND entity_id = ?").run(spawned.id);
+        db.prepare('UPDATE tasks SET recurrence = ? WHERE id = ?').run(spawned.recurrence ? JSON.stringify(spawned.recurrence) : null, id);
+      }
+      db.prepare('UPDATE tasks SET next_task_id = NULL WHERE id = ?').run(id);
+      return null;
+    }
+    if (!current.recurrence) return null;
     const window = current.due_window;
     const base = current.due_date ?? current.due_window_start ?? todayIso();
     // A soft to-do repeats into the week or month its next occurrence falls in.
@@ -210,7 +226,7 @@ export function setDone(id: number, done: boolean, actor: ReturnType<typeof acto
     );
     setAssignees('task', nextId, current.assignees);
     // The completed copy stops recurring so history stays clean.
-    db.prepare('UPDATE tasks SET recurrence = NULL WHERE id = ?').run(id);
+    db.prepare('UPDATE tasks SET recurrence = NULL, next_task_id = ? WHERE id = ?').run(nextId, id);
     return { id: nextId, due: dueNext };
   })();
   if (next) logChange(actor, 'created', 'task', next.id, `Scheduled next "${current.title}" for ${next.due}`);
@@ -254,11 +270,12 @@ tasks.post(
 tasks.post(
   '/tasks/clear-completed',
   handler((req) => {
-    const q = parse(z.object({ project: z.coerce.number().int().positive().optional() }), req.body ?? {});
+    // `keep`: to-dos a screen still shows in place, so a mistaken check can be undone.
+    const q = parse(z.object({ project: z.coerce.number().int().positive().optional(), keep: zIdList }), req.body ?? {});
     assertKidMay(actorFrom(req), 'todos');
-    const info = q.project
-      ? db.prepare("DELETE FROM tasks WHERE status = 'done' AND project_id = ?").run(q.project)
-      : db.prepare("DELETE FROM tasks WHERE status = 'done' AND project_id IS NULL").run();
+    const info = db
+      .prepare("DELETE FROM tasks WHERE status = 'done' AND project_id IS ? AND id NOT IN (SELECT value FROM json_each(?))")
+      .run(q.project ?? null, JSON.stringify(q.keep));
     touchOrphans();
     logChange(actorFrom(req), 'deleted', 'task', null, `Cleared ${info.changes} completed to-dos`);
     return { deleted: info.changes };

@@ -21,10 +21,10 @@ export function identityHeaders(): Record<string, string> {
   return headers;
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, url: string, body?: unknown, options?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...identityHeaders() };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(`/api/v1${url}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(`/api/v1${url}`, { ...options, method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.code === 'locked') clearMember(); // the picker will ask again
@@ -34,6 +34,8 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 
 const get = <T>(url: string) => request<T>('GET', url);
 const post = <T>(url: string, body?: unknown) => request<T>('POST', url, body);
+/** For checking things off: the browser finishes sending it even if the app is closed right after the tap. */
+const postEvenIfClosing = <T>(url: string) => request<T>('POST', url, undefined, { keepalive: true });
 const patch = <T>(url: string, body: unknown) => request<T>('PATCH', url, body);
 const del = (url: string) => request<void>('DELETE', url);
 
@@ -79,10 +81,10 @@ export const api = {
   task: (id: number) => get<Task>(`/tasks/${id}`),
   createTask: (t: TaskInput & { title: string }) => post<Task>('/tasks', t),
   updateTask: (id: number, t: TaskInput) => patch<Task>(`/tasks/${id}`, t),
-  completeTask: (id: number) => post<Task>(`/tasks/${id}/complete`),
-  reopenTask: (id: number) => post<Task>(`/tasks/${id}/reopen`),
+  completeTask: (id: number) => postEvenIfClosing<Task>(`/tasks/${id}/complete`),
+  reopenTask: (id: number) => postEvenIfClosing<Task>(`/tasks/${id}/reopen`),
   deleteTask: (id: number) => del(`/tasks/${id}`),
-  clearCompletedTasks: (project?: number) => post<{ deleted: number }>('/tasks/clear-completed', project ? { project } : {}),
+  clearCompletedTasks: (keep: number[], project?: number) => post<{ deleted: number }>('/tasks/clear-completed', { keep, project }),
 
   shoppingLists: () => get<ShoppingList[]>('/shopping/lists'),
   createShoppingList: (name: string) => post<ShoppingList>('/shopping/lists', { name }),
@@ -91,10 +93,10 @@ export const api = {
   shoppingItems: (p: { list?: number; status?: 'open' | 'checked' | 'all'; member?: number; q?: string } = {}) => get<ShoppingItem[]>(`/shopping/items${qs(p)}`),
   createShoppingItem: (i: ShoppingItemInput & { name: string }) => post<ShoppingItem>('/shopping/items', i),
   updateShoppingItem: (id: number, i: ShoppingItemInput) => patch<ShoppingItem>(`/shopping/items/${id}`, i),
-  checkShoppingItem: (id: number) => post<ShoppingItem>(`/shopping/items/${id}/check`),
-  uncheckShoppingItem: (id: number) => post<ShoppingItem>(`/shopping/items/${id}/uncheck`),
+  checkShoppingItem: (id: number) => postEvenIfClosing<ShoppingItem>(`/shopping/items/${id}/check`),
+  uncheckShoppingItem: (id: number) => postEvenIfClosing<ShoppingItem>(`/shopping/items/${id}/uncheck`),
   deleteShoppingItem: (id: number) => del(`/shopping/items/${id}`),
-  clearChecked: (listId: number) => post<{ deleted: number }>(`/shopping/lists/${listId}/clear-checked`),
+  clearChecked: (listId: number, keep: number[]) => post<{ deleted: number }>(`/shopping/lists/${listId}/clear-checked`, { keep }),
   shoppingSuggestions: (q?: string) => get<{ name: string; category: string; unit: string; times: number }[]>(`/shopping/suggestions${qs({ q })}`),
 
   recipes: (q?: string) => get<Recipe[]>(`/recipes${qs({ q })}`),

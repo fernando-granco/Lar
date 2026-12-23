@@ -51,7 +51,9 @@ app.use(['/api', '/mcp'], (req, res, next) => {
   res.status(403).json({ error: 'Cross-origin requests are not allowed.' });
 });
 
-app.use(express.json({ limit: '2mb' }));
+// A restore reads its own, much larger body (see routes/backup.ts).
+const smallJson = express.json({ limit: '2mb' });
+app.use((req, res, next) => (req.path === '/api/v1/restore' ? next() : smallJson(req, res, next)));
 app.use('/api', (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store');
   next();

@@ -101,6 +101,8 @@ export interface Task {
   created_by: number | null;
   completed_by: number | null;
   completed_at: string | null;
+  /** The occurrence that completing this repeating to-do created. */
+  next_task_id: number | null;
   created_at: string;
   updated_at: string;
   assignees: Assignees;

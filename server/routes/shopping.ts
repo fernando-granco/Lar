@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db, nowIso } from '../db.js';
 import { handler, parse, onlySupplied, idParam, notFound, badRequest, zAssignees, zIdList } from '../http.js';
 import { actorFrom, logChange, type Actor } from '../context.js';
-import { loadShoppingItems, getShoppingItem, setAssignees, assignedToMemberSql, rememberPurchase } from '../repo.js';
+import { loadShoppingItems, getShoppingItem, setAssignees, assignedToMemberSql, rememberPurchase, forgetPurchase } from '../repo.js';
 import { assertKidMay } from '../permissions.js';
 import type { ShoppingItem, ShoppingList } from '../../shared/types.js';
 
@@ -174,6 +174,8 @@ export function updateShoppingItem(id: number, input: unknown, actor: Actor): Sh
 
 shopping.patch('/shopping/items/:id', handler((req) => updateShoppingItem(idParam(req), req.body, actorFrom(req))));
 
+const UNDO_WINDOW_MS = 60 * 60_000;
+
 export function setChecked(id: number, checked: boolean, actor: Actor): ShoppingItem {
   const current = getShoppingItem(id);
   if (!current) throw notFound('Item not found');
@@ -186,6 +188,8 @@ export function setChecked(id: number, checked: boolean, actor: Actor): Shopping
     id,
   );
   if (checked) rememberPurchase(current.name, current.category, current.unit);
+  // Unchecked soon after: it was a mistake, not a purchase. Later on, it is being bought again.
+  else if (Date.now() - Date.parse(current.checked_at!) < UNDO_WINDOW_MS) forgetPurchase(current.name);
   const item = getShoppingItem(id)!;
   logChange(actor, 'updated', 'shopping', id, checked ? `Picked up "${item.name}"` : `Put "${item.name}" back on the list`);
   return item;
@@ -223,14 +227,18 @@ shopping.post(
   }),
 );
 
-export function clearChecked(listId: number, actor: Actor) {
-  const info = db.prepare('DELETE FROM shopping_items WHERE list_id = ? AND checked_at IS NOT NULL').run(listId);
+/** `keep`: items a screen still shows in place, so a mistaken check can be undone. */
+export function clearChecked(listId: number, actor: Actor, keep: number[] = []) {
+  assertKidMay(actor, 'shopping');
+  const info = db
+    .prepare('DELETE FROM shopping_items WHERE list_id = ? AND checked_at IS NOT NULL AND id NOT IN (SELECT value FROM json_each(?))')
+    .run(listId, JSON.stringify(keep));
   cleanAssignments();
   logChange(actor, 'deleted', 'shopping', listId, `Cleared ${info.changes} picked-up items`);
   return { deleted: info.changes };
 }
 
-shopping.post('/shopping/lists/:id/clear-checked', handler((req) => clearChecked(idParam(req), actorFrom(req))));
+shopping.post('/shopping/lists/:id/clear-checked', handler((req) => clearChecked(idParam(req), actorFrom(req), parse(z.object({ keep: zIdList }), req.body ?? {}).keep)));
 
 /** Frequently bought items, for quick-add suggestions. */
 shopping.get(

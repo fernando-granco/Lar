@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Plus, ShoppingBasket, Sparkles, MoreHorizontal, Trash2, Pencil } from 'lucide-react';
 import { api } from '@/lib/api';
 import { keys, useCurrentMember, useInvalidatingMutation } from '@/lib/hooks';
+import { useKeptInPlace, isKeptChecked, keptIds } from '@/lib/completion';
 import { usePrefs, setPrefs } from '@/lib/store';
 import { parseShoppingText } from '@shared/parse';
 import { Card, Button, Empty, Segmented, Chip, Field, Input } from '@/components/ui';
@@ -33,13 +34,13 @@ export function Shopping() {
     const parsed = parseShoppingText(text);
     return api.createShoppingItem({ list_id: listId, ...parsed, priority: parsed.priority ?? priority ?? 'normal' });
   }, ['shopping', 'summary']);
-  const clear = useInvalidatingMutation(() => api.clearChecked(listId), ['shopping', 'summary']);
+  const clear = useInvalidatingMutation(() => api.clearChecked(listId, keptIds('shopping')), ['shopping', 'summary']);
   const saveList = useInvalidatingMutation((name: string) => (listSheet === 'new' ? api.createShoppingList(name) : api.renameShoppingList((listSheet as ShoppingList).id, name)), ['shopping']);
   const deleteList = useInvalidatingMutation(() => api.deleteShoppingList(listId), ['shopping', 'summary']);
 
   const lists = listsQ.data ?? [];
   const current = lists.find((l) => l.id === listId) ?? lists[0];
-  const items = itemsQ.data ?? [];
+  const items = useKeptInPlace('shopping', itemsQ.data, itemsQ.dataUpdatedAt) ?? [];
   const grouped = useMemo(() => {
     const open = items.filter((i) => !i.checked_at);
     const byCat = new Map<string, ShoppingItem[]>();
@@ -47,7 +48,8 @@ export function Shopping() {
     const cats = [...byCat.keys()].sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
     return { cats: cats.map((c) => ({ name: c, items: byCat.get(c)! })), checked: items.filter((i) => !!i.checked_at), openCount: open.length };
   }, [items]);
-  const openNames = new Set(items.filter((i) => !i.checked_at).map((i) => i.name.toLowerCase()));
+  const toPickUp = items.filter((i) => !i.checked_at && !isKeptChecked('shopping', i.id));
+  const openNames = new Set(toPickUp.map((i) => i.name.toLowerCase()));
   const suggestions = (suggQ.data ?? []).filter((s) => !openNames.has(s.name.toLowerCase())).slice(0, 8);
 
   const submitQuick = async (e: React.FormEvent) => {
@@ -64,7 +66,7 @@ export function Shopping() {
       <header className="page-head">
         <div>
           <h1>Shopping</h1>
-          <p className="sub">{grouped.openCount ? `${grouped.openCount} to pick up` : 'Nothing to pick up'}{current && current.id !== 1 ? ` · ${current.name}` : ''}</p>
+          <p className="sub">{toPickUp.length ? `${toPickUp.length} to pick up` : 'Nothing to pick up'}{current && current.id !== 1 ? ` · ${current.name}` : ''}</p>
         </div>
         <div className="row">
           {me && <Segmented<'everyone' | 'mine'> value={mine ? 'mine' : 'everyone'} onChange={(v) => setPrefs({ view: v })} options={[{ value: 'everyone', label: 'Everyone' }, { value: 'mine', label: 'Only mine' }]} />}

@@ -646,6 +646,7 @@ function TodaySection() {
               <option value="screen">Keep it checked until I leave the screen</option>
             </Select>
           </Field>
+          <p className="faint" style={{ fontSize: 13 }}>Checks are saved right away, even if you close Lar. This is only how long the row stays put, so you can undo a mistaken tap.</p>
           {prefs.completionMode === 'delay' && (
             <div className="form-grid">
               <Field label="Delay">

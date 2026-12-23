@@ -116,7 +116,9 @@ export function useGentleNotifications(household: Household | undefined) {
       if (Notification.permission !== 'granted' || inQuietHours(p)) return;
       if (ev.actor_type === 'member' && ev.actor_id === memberId) return; // your own changes
       const who = ev.actor || 'Someone';
-      if (ev.entity === 'task' && ev.action === 'created' && p.assigned && ev.id) {
+      // Finishing a repeating to-do schedules the next one; nobody added anything.
+      const repeated = !!ev.summary?.startsWith('Scheduled next ');
+      if (ev.entity === 'task' && ev.action === 'created' && !repeated && p.assigned && ev.id) {
         const task = await api.task(ev.id).catch(() => null);
         if (!task || task.status !== 'open' || task.created_by === memberId) return;
         if (!isForMe(task.assignees, memberId, householdRef.current, !p.onlyMine)) return;

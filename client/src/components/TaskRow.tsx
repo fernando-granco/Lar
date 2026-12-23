@@ -1,19 +1,18 @@
 import { CalendarDays, Repeat, AlignLeft, Hammer, Flag } from 'lucide-react';
 import { useHousehold } from '@/lib/hooks';
-import { useDeferredCompletion } from '@/lib/completion';
+import { useCompletion } from '@/lib/completion';
 import { dueLabel, taskTone } from '@/lib/format';
 import { CheckBox, AvatarStack, cx } from './ui';
 import type { Task } from '@shared/types';
 
 export function TaskRow({ task, onOpen, projectName, showAssignees = true }: { task: Task; onOpen: (t: Task) => void; projectName?: string; showAssignees?: boolean }) {
   const { data: household } = useHousehold();
-  const done = task.status === 'done';
-  const completion = useDeferredCompletion('task', task.id, done);
+  const completion = useCompletion('task', task);
   const tone = taskTone(task, completion.checked);
   const label = dueLabel(task);
   return (
     <div className={cx('rowitem', completion.checked && 'done', completion.pending && 'pending-done')} onClick={() => onOpen(task)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onOpen(task)}>
-      <CheckBox on={completion.checked} onToggle={() => void completion.toggle()} />
+      <CheckBox on={completion.checked} onToggle={completion.toggle} />
       <div className="body">
         <div className="title">{task.title}</div>
         <div className="meta">

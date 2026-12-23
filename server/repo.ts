@@ -159,6 +159,12 @@ export function rememberPurchase(name: string, category: string, unit: string) {
   ).run(name.trim(), category, unit, nowIso());
 }
 
+/** Take back one `rememberPurchase`, for an item that was checked by mistake. */
+export function forgetPurchase(name: string) {
+  db.prepare('UPDATE shopping_history SET times = times - 1 WHERE name = ?').run(name.trim());
+  db.prepare('DELETE FROM shopping_history WHERE name = ? AND times <= 0').run(name.trim());
+}
+
 export function touch(table: 'tasks' | 'projects' | 'shopping_items', id: number) {
   db.prepare(`UPDATE ${table} SET updated_at = ? WHERE id = ?`).run(nowIso(), id);
 }

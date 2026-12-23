@@ -17,6 +17,7 @@ import { ShoppingItemSheet } from '@/components/ShoppingItemSheet';
 import { useToast } from '@/components/Toast';
 import { NoteCard, NoteEditor, NotesBoard } from '@/components/ProjectNotes';
 import type { ProjectDetail as PD, Milestone, Expense, Task, ShoppingItem, ProjectNote } from '@shared/types';
+import { useKeptInPlace, isKeptChecked, keptIds } from '@/lib/completion';
 import { setPrefs, usePrefs, type ProjectOverviewDensity, type ProjectOverviewSection, type ProjectOverviewWidth } from '@/lib/store';
 
 type Tab = 'overview' | 'milestones' | 'todos' | 'shopping' | 'budget' | 'notes';
@@ -39,6 +40,8 @@ export function ProjectDetail() {
   const setStatus = useInvalidatingMutation((status: PD['status']) => api.updateProject(id, { status }), ['projects', 'project', 'summary']);
 
   const p = projQ.data;
+  const shownTasks = useKeptInPlace('task', p?.tasks, projQ.dataUpdatedAt);
+  const shownItems = useKeptInPlace('shopping', p?.shopping_items, projQ.dataUpdatedAt);
   const currency = household?.settings.currency ?? 'USD';
   if (projQ.isLoading) return null;
   if (!p)
@@ -48,6 +51,9 @@ export function ProjectDetail() {
         <div className="card"><Empty icon={Flag} title="Project not found" /></div>
       </div>
     );
+
+  // What the lists show; counts and progress keep using what is really done.
+  const shown = { ...p, tasks: shownTasks ?? p.tasks, shopping_items: shownItems ?? p.shopping_items };
 
   const st = PROJECT_STATUS[p.status]!;
   const pct = p.task_count ? Math.round((p.task_done_count / p.task_count) * 100) : p.milestone_count ? Math.round((p.milestone_done_count / p.milestone_count) * 100) : 0;
@@ -125,10 +131,10 @@ export function ProjectDetail() {
         ))}
       </div>
 
-      {tab === 'overview' && <Overview p={p} owner={owner} currency={currency} participantIds={participantIds} goTo={setTab} onEditProject={() => setEditing(true)} />}
+      {tab === 'overview' && <Overview p={shown} owner={owner} currency={currency} participantIds={participantIds} goTo={setTab} onEditProject={() => setEditing(true)} />}
       {tab === 'milestones' && <Milestones p={p} />}
-      {tab === 'todos' && <ProjectTodos p={p} participantIds={participantIds} />}
-      {tab === 'shopping' && <ProjectShopping p={p} currency={currency} participantIds={participantIds} />}
+      {tab === 'todos' && <ProjectTodos p={shown} participantIds={participantIds} />}
+      {tab === 'shopping' && <ProjectShopping p={shown} currency={currency} participantIds={participantIds} />}
       {tab === 'budget' && <Budget p={p} currency={currency} onEditBudget={() => setEditing(true)} />}
       {tab === 'notes' && <Notes p={p} />}
 
@@ -350,7 +356,7 @@ function ProjectTodos({ p, participantIds }: { p: PD; participantIds: number[] }
     const parsed = parseTaskText(text, new Date(), getWeekStart());
     return api.createTask({ title: parsed.title, due_date: parsed.due_date, due_window: parsed.due_window, due_window_start: parsed.due_window_start, priority: parsed.priority ?? 'normal', project_id: p.id, assignees: participantIds.length ? { member_ids: participantIds, group_ids: [] } : undefined });
   }, ['project', 'projects', 'tasks', 'summary']);
-  const clearDone = useInvalidatingMutation(() => api.clearCompletedTasks(p.id), ['project', 'projects', 'tasks']);
+  const clearDone = useInvalidatingMutation(() => api.clearCompletedTasks(keptIds('task'), p.id), ['project', 'projects', 'tasks']);
   const open = p.tasks.filter((t) => t.status === 'open');
   const done = p.tasks.filter((t) => t.status === 'done');
   const byMilestone = useMemo(() => {
@@ -404,11 +410,11 @@ function ProjectShopping({ p, currency, participantIds }: { p: PD; currency: str
     const parsed = parseShoppingText(text);
     return api.createShoppingItem({ list_id: p.shopping_list.id, ...parsed, priority: parsed.priority ?? 'normal', assignees: participantIds.length ? { member_ids: participantIds, group_ids: [] } : undefined });
   }, ['project', 'projects', 'shopping']);
-  const clear = useInvalidatingMutation(() => api.clearChecked(p.shopping_list.id), ['project', 'projects', 'shopping']);
+  const clear = useInvalidatingMutation(() => api.clearChecked(p.shopping_list.id, keptIds('shopping')), ['project', 'projects', 'shopping']);
   const open = p.shopping_items.filter((i) => !i.checked_at);
   const checked = p.shopping_items.filter((i) => !!i.checked_at);
   const expensedItemIds = new Set(p.expenses.map((e) => e.shopping_item_id).filter(Boolean));
-  const estimate = open.reduce((s, i) => s + (i.price ?? 0) * (i.quantity ?? 1), 0);
+  const estimate = open.filter((i) => !isKeptChecked('shopping', i.id)).reduce((s, i) => s + (i.price ?? 0) * (i.quantity ?? 1), 0);
   return (
     <>
       <form className="quick-add" onSubmit={async (e) => { e.preventDefault(); const t = quick.trim(); if (!t) return; setQuick(''); await create.mutateAsync(t); }}>

@@ -14,6 +14,7 @@ import { ProjectIcon } from '@/components/ProjectIcon';
 import { CalendarCard } from '@/components/CalendarCard';
 import { PROJECT_STATUS } from '@/lib/format';
 import { usePrefs } from '@/lib/store';
+import { useKeptInPlace } from '@/lib/completion';
 import { MenuCard } from '@/components/MenuCard';
 import { MobileQuickShopping } from '@/components/MobileQuickShopping';
 import type { Task, ShoppingItem, TodayNote } from '@shared/types';
@@ -32,7 +33,8 @@ export function Today() {
   const [editItem, setEditItem] = useState<ShoppingItem | null | 'new'>(null);
 
   // Overdue first, then today, tomorrow, the coming week, later, and (if wanted) no date, up to the chosen count.
-  const tasks = tasksQ.data ?? [];
+  const tasks = useKeptInPlace('task', tasksQ.data, tasksQ.dataUpdatedAt, { openOnly: true }) ?? [];
+  const shopping = useKeptInPlace('shopping', shopQ.data, shopQ.dataUpdatedAt, { openOnly: true }) ?? [];
   const limit = prefs.dashboardTodoLimit;
   const ranked = TASK_BUCKETS.filter((b) => prefs.dashboardTodoUndated || b.key !== 'someday').map((b) => ({ ...b, items: tasks.filter((x) => taskBucket(x) === b.key) }));
   const listed: { key: string; label: string; tone?: string; items: Task[] }[] = [];
@@ -104,14 +106,14 @@ export function Today() {
 
         {!prefs.dashboardHidden.includes('shopping') && <div style={{ order: sectionOrder('shopping') }}>
           <Card title="Shopping list" icon={ShoppingBasket} flush action={<Link to="/shopping" className="btn btn-ghost btn-sm">Open list <ArrowRight /></Link>}>
-          {shopQ.isLoading ? null : shopQ.data?.length ? (
-            <div className="list">{shopQ.data.slice(0, 6).map((i) => <ShoppingRow key={i.id} item={i} onOpen={setEditItem} />)}</div>
+          {shopQ.isLoading ? null : shopping.length ? (
+            <div className="list">{shopping.slice(0, 6).map((i) => <ShoppingRow key={i.id} item={i} onOpen={setEditItem} />)}</div>
           ) : (
             <Empty icon={ShoppingBasket} title="The list is empty" hint="Add something you're running low on." />
           )}
-          {(shopQ.data?.length ?? 0) > 6 && (
+          {shopping.length > 6 && (
             <Link to="/shopping" className="link-row">
-              <span className="muted">and {shopQ.data!.length - 6} more…</span>
+              <span className="muted">and {shopping.length - 6} more…</span>
             </Link>
           )}
           </Card>

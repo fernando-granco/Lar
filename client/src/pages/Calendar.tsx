@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Plus, Milestone as MilestoneIcon, Target, Clock, CalendarDays } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useHousehold, useCurrentMember } from '@/lib/hooks';
+import { useKeptInPlace } from '@/lib/completion';
 import { usePrefs, setPrefs } from '@/lib/store';
 import { today, addDays, parseIso, friendlyDate, dayHeading } from '@/lib/format';
 import { isoDate } from '@shared/parse';
@@ -29,7 +30,8 @@ export function CalendarPage() {
   const agendaQ = useQuery({ queryKey: ['calendar', 'agenda', range], queryFn: () => api.agenda(range), placeholderData: (prev) => prev });
   const projQ = useQuery({ queryKey: ['projects', { status: 'all' }], queryFn: () => api.projects({ status: 'all' }) });
 
-  const byDay = useMemo(() => indexByDay(agendaQ.data, grid[0]!, grid[grid.length - 1]!), [agendaQ.data, grid]);
+  const tasks = useKeptInPlace('task', agendaQ.data?.tasks, agendaQ.dataUpdatedAt);
+  const byDay = useMemo(() => indexByDay(agendaQ.data && { ...agendaQ.data, tasks: tasks ?? [] }, grid[0]!, grid[grid.length - 1]!), [agendaQ.data, tasks, grid]);
   const monthDate = parseIso(`${month}-01`);
   const monthLabel = monthDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const shift = (n: number) => {

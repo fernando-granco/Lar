@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient, useMutation, type QueryKey } from '@tanstack/react-query';
 import { api } from './api';
 import { usePrefs } from './store';
+import { forgetKept } from './completion';
 import type { ChangeEvent, Member, Group, Assignees, KidPermission } from '@shared/types';
 
 export const keys = {
@@ -75,6 +76,8 @@ export function useLiveUpdates() {
         retry = 0;
         const ev = JSON.parse((e as MessageEvent).data) as ChangeEvent;
         changeListeners.forEach((fn) => fn(ev));
+        if (ev.action === 'deleted' && ev.id && (ev.entity === 'task' || ev.entity === 'shopping')) forgetKept(ev.entity, ev.id);
+        if (ev.entity === 'task' || ev.entity === 'project') qc.invalidateQueries({ queryKey: ['calendar', 'agenda'] });
         qc.invalidateQueries({ queryKey: keys.summary });
         qc.invalidateQueries({ queryKey: ['activity'] });
         if (ev.entity === 'household') qc.invalidateQueries({ queryKey: keys.household });

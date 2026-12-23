@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
-import { NavLink, Link } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { NavLink, Link, useLocation } from 'react-router-dom';
 import { Sun, CheckSquare, ShoppingBasket, Hammer, Settings, UserRound, ChevronsUpDown, Soup } from 'lucide-react';
 import { useHousehold, useSummary, useCurrentMember } from '@/lib/hooks';
+import { releaseKept } from '@/lib/completion';
 import { Avatar } from './ui';
 import { MemberPicker } from './MemberPicker';
 
@@ -21,6 +22,8 @@ export function Layout({ children }: { children: ReactNode }) {
   const { data: summary } = useSummary();
   const me = useCurrentMember();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(releaseKept, [pathname]);
   const name = household?.settings.app_name || household?.settings.household_name || 'Lar';
   const tagline = household?.settings.app_tagline || "The family's home hub";
   const nav = [...NAV, { to: '/recipes', label: 'Recipes', icon: Soup, key: '' } as const];

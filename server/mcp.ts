@@ -261,7 +261,7 @@ export function buildMcpServer(actor: Actor) {
   server.registerTool('complete_todo', { title: 'Complete a to-do', description: 'Mark a to-do as done by id. Repeating to-dos schedule their next occurrence.', inputSchema: { id: z.number().int() } }, ({ id }) =>
     run(() => compactTask(setDone(id, true, actor), projectNames())),
   );
-  server.registerTool('reopen_todo', { title: 'Reopen a to-do', description: 'Mark a done to-do as open again.', inputSchema: { id: z.number().int() } }, ({ id }) => run(() => compactTask(setDone(id, false, actor), projectNames())));
+  server.registerTool('reopen_todo', { title: 'Reopen a to-do', description: 'Mark a done to-do as open again. For a repeating to-do this also takes back the next occurrence, unless that one was already changed or finished.', inputSchema: { id: z.number().int() } }, ({ id }) => run(() => compactTask(setDone(id, false, actor), projectNames())));
   server.registerTool('delete_todo', { title: 'Delete a to-do', description: 'Permanently delete a to-do by id.', inputSchema: { id: z.number().int() }, annotations: { destructiveHint: true } }, ({ id }) =>
     run(() => {
       deleteTask(id, actor);

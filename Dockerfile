@@ -1,5 +1,6 @@
 # ---- Build stage: compile the client and server ----
-FROM node:22-alpine AS build
+FROM node:22.23.4-alpine AS build
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
 WORKDIR /app
 RUN apk add --no-cache python3 make g++
 COPY package.json package-lock.json ./
@@ -8,7 +9,8 @@ COPY . .
 RUN npm run build
 
 # ---- Runtime stage: only what is needed to run ----
-FROM node:22-alpine
+FROM node:22.23.4-alpine
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
 WORKDIR /app
 ENV NODE_ENV=production
 RUN apk add --no-cache python3 make g++ && \

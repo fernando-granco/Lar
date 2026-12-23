@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Plus, CheckSquare, ChevronDown, ChevronRight, Sparkles, CalendarDays } from 'lucide-react';
 import { api } from '@/lib/api';
 import { keys, useCurrentMember, useInvalidatingMutation } from '@/lib/hooks';
+import { useKeptInPlace, isKeptChecked, keptIds } from '@/lib/completion';
 import { usePrefs, setPrefs } from '@/lib/store';
 import { TASK_BUCKETS, taskBucket, getWeekStart, type TaskBucket } from '@/lib/format';
 import { parseTaskText } from '@shared/parse';
@@ -28,16 +29,18 @@ export function Todos() {
     const parsed = parseTaskText(text, new Date(), getWeekStart());
     return api.createTask({ title: parsed.title, due_date: parsed.due_date, due_window: parsed.due_window, due_window_start: parsed.due_window_start, priority: parsed.priority ?? 'normal' });
   }, ['tasks', 'summary']);
-  const clearDone = useInvalidatingMutation(() => api.clearCompletedTasks(), ['tasks', 'summary']);
+  const clearDone = useInvalidatingMutation(() => api.clearCompletedTasks(keptIds('task')), ['tasks', 'summary']);
 
+  const shown = useKeptInPlace('task', tasksQ.data, tasksQ.dataUpdatedAt);
   const groups = useMemo(() => {
-    const all = tasksQ.data ?? [];
+    const all = shown ?? [];
     const buckets = Object.fromEntries(TASK_BUCKETS.map((b) => [b.key, [] as Task[]])) as Record<TaskBucket, Task[]>;
     for (const x of all) if (x.status === 'open') buckets[taskBucket(x)].push(x);
     return { buckets, done: all.filter((x) => x.status === 'done').sort((a, b) => (b.completed_at ?? '').localeCompare(a.completed_at ?? '')) };
-  }, [tasksQ.data]);
+  }, [shown]);
   const projectName = (id: number | null) => projQ.data?.find((p) => p.id === id)?.name;
-  const openCount = Object.values(groups.buckets).reduce((n, list) => n + list.length, 0);
+  const openRows = Object.values(groups.buckets).flat();
+  const openCount = openRows.filter((x) => !isKeptChecked('task', x.id)).length;
 
   const submitQuick = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,15 +51,17 @@ export function Todos() {
     toast('Added');
   };
 
-  const Section = ({ title, items, tone }: { title: string; items: Task[]; tone?: string }) =>
-    items.length ? (
-      <div className="list-section">
+  const section = ({ key, label, tone }: (typeof TASK_BUCKETS)[number]) => {
+    const items = groups.buckets[key];
+    return items.length ? (
+      <div className="list-section" key={key}>
         <header className={tone}>
-          {title} <span className="n">{items.length}</span>
+          {label} <span className="n">{items.length}</span>
         </header>
         <div className="list">{items.map((x) => <TaskRow key={x.id} task={x} onOpen={setEdit} projectName={projectName(x.project_id)} />)}</div>
       </div>
     ) : null;
+  };
 
   return (
     <div className="page">
@@ -82,10 +87,8 @@ export function Todos() {
       </form>
 
       <Card flush>
-        {tasksQ.isLoading ? null : openCount ? (
-          <>
-            {TASK_BUCKETS.map((b) => <Section key={b.key} title={b.label} items={groups.buckets[b.key]} tone={b.tone} />)}
-          </>
+        {tasksQ.isLoading ? null : openRows.length ? (
+          TASK_BUCKETS.map(section)
         ) : (
           <Empty icon={CheckSquare} title={mine ? 'Nothing on your plate' : 'Nothing to do'} hint="Add something above, or enjoy the moment." />
         )}
