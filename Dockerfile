@@ -10,11 +10,13 @@ RUN npm run build
 
 # ---- Runtime stage: only what is needed to run ----
 FROM node:22.23.4-alpine
+# Fixed ids, created before any package can claim them: existing data volumes
+# are owned by 100:101, and a shifted id leaves the database read-only.
+RUN addgroup -S -g 101 lar && adduser -S -u 100 -G lar lar
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
 WORKDIR /app
 ENV NODE_ENV=production
-RUN apk add --no-cache python3 make g++ && \
-    addgroup -S lar && adduser -S lar -G lar
+RUN apk add --no-cache python3 make g++
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && apk del python3 make g++ && npm cache clean --force
 COPY --from=build /app/dist ./dist
